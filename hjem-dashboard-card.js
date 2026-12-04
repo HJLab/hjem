@@ -241,6 +241,7 @@ class HjemDashboardCard extends HTMLElement {
         <button class="act" data-vac="return_to_base" ${st === "docked" ? "disabled" : ""}><ha-icon icon="mdi:home-import-outline"></ha-icon>Hjem</button>
         <button class="act" data-vac="locate"><ha-icon icon="mdi:map-marker-radius"></ha-icon>Find</button>
       </div>
+      <ha-icon class="vmore" icon="mdi:chevron-right"></ha-icon>
     </div>`;
   }
 
@@ -349,10 +350,17 @@ class HjemDashboardCard extends HTMLElement {
     const charging = chg && chg !== "none";
     const rem = num(g("remaining_charge_time"));
     const wifi = v(g("wi_fi_connection"));
-    const freq = num(g("wi_fi_frequency"));
+    const freqRaw = parseFloat(v(g("wi_fi_frequency")));
     const roam = bs("mobile_data_roaming");
     const bt = bs("bluetooth_state");
     const btn = num(g("bluetooth_connection"));
+    const nfc = bs("nfc_state");
+    const aa = bs("android_auto");
+    const acc = dt && dt.attributes.gps_accuracy;
+    const alt = dt && dt.attributes.altitude;
+    const spd = dt && dt.attributes.speed;
+    const cyc = num(g("battery_cycle_count"));
+    const sot = parseFloat(v(g("screen_off_timeout")));
     const dnd = v(g("do_not_disturb_sensor"));
     const na = g("next_alarm");
     const alarm = na && v(na) ? (() => { const d = new Date(na.state); return isNaN(d) ? null : d.toLocaleString("da-DK", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); })() : null;
@@ -368,22 +376,32 @@ class HjemDashboardCard extends HTMLElement {
       ${kv("Effekt", v(g("battery_power")) != null ? num(g("battery_power"), 1) + " W" : null)}
       ${kv("Temperatur", v(g("battery_temperature")) != null ? num(g("battery_temperature"), 1) + " °C" : null)}
       ${kv("Helbred", HEALTH[v(g("battery_health"))] || v(g("battery_health")))}
+      ${cyc != null && parseFloat(cyc) > 0 ? kv("Ladecyklusser", cyc) : ""}
       <h4>Placering</h4>
       ${kv("Zone", this._zoneTxt(dt) || "Ukendt")}
       ${kv("Adresse", v(g("geocoded_location")))}
       ${kv("Aktivitet", ACT[v(g("detected_activity"))] || v(g("detected_activity")))}
+      ${spd != null && spd > 0 ? kv("Fart", Math.round(spd * 3.6) + " km/t") : ""}
+      ${acc != null ? kv("GPS-nøjagtighed", "±" + Math.round(acc) + " m") : ""}
+      ${alt != null ? kv("Højde", Math.round(alt) + " m over havet") : ""}
       <h4>Netværk</h4>
       ${kv("Wi-Fi", wifi || "Ikke forbundet")}
-      ${wifi ? kv("Frekvens", freq ? (parseFloat(freq) >= 5000 ? "5 GHz" : "2,4 GHz") : null) : ""}
+      ${wifi ? kv("Frekvens", !isNaN(freqRaw) ? (freqRaw >= 5000 ? "5 GHz" : "2,4 GHz") : null) : ""}
       ${wifi ? kv("Signal", num(g("wi_fi_signal_strength")) != null ? num(g("wi_fi_signal_strength")) + " dBm" : null) : ""}
       ${wifi ? kv("Hastighed", num(g("wi_fi_link_speed")) ? num(g("wi_fi_link_speed")) + " Mbps" : null) : ""}
-      ${kv("Mobil-roaming", roam ? (roam.state === "on" ? "Til" : "Fra") : null)}
+      ${wifi ? kv("IP-adresse", v(g("wi_fi_ip_address"))) : ""}
+      ${kv("Mobildata-roaming", roam ? (roam.state === "on" ? "Til" : "Fra") : null)}
       ${kv("Bluetooth", bt ? (bt.state === "on" ? "Til" + (btn ? ` · ${btn} forbundet` : "") : "Fra") : null)}
+      ${kv("NFC", nfc ? (nfc.state === "on" ? "Til" : "Fra") : null)}
       <h4>Telefon</h4>
       ${kv("Opkald", PH[v(g("phone_state"))] || v(g("phone_state")))}
       ${kv("Forstyr ikke", dnd ? (dnd === "off" ? "Fra" : dnd) : null)}
       ${kv("Næste alarm", alarm)}
+      ${kv("Android Auto", aa ? (aa.state === "on" ? "Forbundet" : "Nej") : null)}
       ${kv("Lys omkring", num(g("light_sensor")) != null ? num(g("light_sensor")) + " lx" : null)}
+      ${kv("Lufttryk", num(g("pressure_sensor"), 0) != null ? num(g("pressure_sensor"), 0) + " hPa" : null)}
+      ${!isNaN(sot) ? kv("Skærm slukker efter", Math.round(sot / 1000) + " sek.") : ""}
+      ${kv("Alarm-lydstyrke", v(g("volume_level_alarm")))}
     </div></div>`;
   }
 
@@ -840,7 +858,7 @@ button { font:inherit; color:inherit; cursor:pointer; }
 .sw.on { background:${C.amberBg}; border-color:${C.amber}; } .sw.on::after { left:23px; background:${C.amber}; }
 .vac { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; background:${C.surface2};
   border:1px solid ${C.line}; border-radius:14px; padding:14px 16px; margin-bottom:28px; }
-.vinfo { display:flex; align-items:center; gap:12px; }
+.vinfo { display:flex; align-items:center; gap:12px; flex:1 1 auto; min-width:0; }
 .vinfo ha-icon { --mdc-icon-size:28px; flex:none; }
 .vinfo b { display:block; font-weight:600; font-size:16px; } .vinfo small { display:block; font-size:13px; margin-top:2px; }
 .vbtns { display:flex; flex-wrap:wrap; gap:8px; }
