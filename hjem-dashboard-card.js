@@ -339,6 +339,8 @@ class HjemDashboardCard extends HTMLElement {
     const v = (x) => x && !["unknown", "unavailable"].includes(x.state) ? x.state : null;
     const num = (x, d = 0) => { const n = parseFloat(v(x)); return isNaN(n) ? null : fmt(n, d); };
     const kv = (k, val) => val == null || val === "" ? "" : `<div class="kv"><span>${k}</span><b>${val}</b></div>`;
+    const at = (ent, attr) => ent && ent.attributes[attr];
+    const COMPASS = ["N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV"];
     const BST = { charging: "Oplader", discharging: "På batteri", full: "Fuldt opladet", not_charging: "Oplader ikke", unknown: "Ukendt" };
     const CHG = { none: "Nej", ac: "Lysnet", usb: "USB", wireless: "Trådløst" };
     const HEALTH = { good: "God", cold: "Kold", dead: "Dødt", overheat: "Overophedet", over_voltage: "Overspænding", unspecified_failure: "Fejl", unknown: "Ukendt" };
@@ -349,21 +351,41 @@ class HjemDashboardCard extends HTMLElement {
     const chg = v(g("charger_type"));
     const charging = chg && chg !== "none";
     const rem = num(g("remaining_charge_time"));
-    const wifi = v(g("wi_fi_connection"));
+    const bp = g("battery_power");
+    const wifiE = g("wi_fi_connection");
+    const wifi = v(wifiE);
     const freqRaw = parseFloat(v(g("wi_fi_frequency")));
     const roam = bs("mobile_data_roaming");
     const bt = bs("bluetooth_state");
-    const btn = num(g("bluetooth_connection"));
+    const btE = g("bluetooth_connection");
+    const btn = num(btE);
+    const btNames = at(btE, "connected_paired_devices");
     const nfc = bs("nfc_state");
     const aa = bs("android_auto");
     const acc = dt && dt.attributes.gps_accuracy;
     const alt = dt && dt.attributes.altitude;
     const spd = dt && dt.attributes.speed;
+    const crs = dt && dt.attributes.course;
+    const vacc = dt && dt.attributes.vertical_accuracy;
+    const lat = dt && dt.attributes.latitude, lon = dt && dt.attributes.longitude;
     const cyc = num(g("battery_cycle_count"));
     const sot = parseFloat(v(g("screen_off_timeout")));
     const dnd = v(g("do_not_disturb_sensor"));
+    const vol = g("volume_level_alarm");
     const na = g("next_alarm");
     const alarm = na && v(na) ? (() => { const d = new Date(na.state); return isNaN(d) ? null : d.toLocaleString("da-DK", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); })() : null;
+    const slp = num(g("sleep_confidence"));
+    const allPhone = Object.keys(this._hass.states).filter((k) => /^(sensor|binary_sensor)\.hennings_mobil_/.test(k)).sort();
+    const raw = allPhone.map((k) => {
+      const e = this._hass.states[k];
+      const nm = (e.attributes.friendly_name || k).replace(/^Hennings mobil\s*/i, "");
+      const u = e.attributes.unit_of_measurement || "";
+      let st = e.state;
+      if (["unavailable", "unknown"].includes(st)) st = "–";
+      else if (st === "on") st = "Til"; else if (st === "off") st = "Fra";
+      else if (u) st = st + " " + u;
+      return `<div class="kv"><span>${nm}</span><b>${st}</b></div>`;
+    }).join("");
 
     return `<div class="ov" data-close="1"><div class="pop" role="dialog" aria-label="Telefon">
       <div class="ph"><h3>Hennings telefon</h3><button class="x" data-close="1" aria-label="Luk">✕</button></div>
@@ -373,35 +395,48 @@ class HjemDashboardCard extends HTMLElement {
       ${kv("Tilstand", BST[v(g("battery_state"))] || v(g("battery_state")))}
       ${kv("Oplader fra", CHG[chg] || (charging ? chg : null))}
       ${charging && rem && rem !== "0" ? kv("Færdig om", rem + " min") : ""}
-      ${kv("Effekt", v(g("battery_power")) != null ? num(g("battery_power"), 1) + " W" : null)}
+      ${kv("Effekt", v(bp) != null ? num(bp, 2) + " W" : null)}
+      ${at(bp, "current") != null ? kv("Strøm", at(bp, "current") + " A") : ""}
+      ${at(bp, "voltage") != null ? kv("Spænding", at(bp, "voltage") + " V") : ""}
       ${kv("Temperatur", v(g("battery_temperature")) != null ? num(g("battery_temperature"), 1) + " °C" : null)}
       ${kv("Helbred", HEALTH[v(g("battery_health"))] || v(g("battery_health")))}
-      ${cyc != null && parseFloat(cyc) > 0 ? kv("Ladecyklusser", cyc) : ""}
+      ${cyc != null ? kv("Ladecyklusser", cyc) : ""}
       <h4>Placering</h4>
       ${kv("Zone", this._zoneTxt(dt) || "Ukendt")}
       ${kv("Adresse", v(g("geocoded_location")))}
       ${kv("Aktivitet", ACT[v(g("detected_activity"))] || v(g("detected_activity")))}
       ${spd != null && spd > 0 ? kv("Fart", Math.round(spd * 3.6) + " km/t") : ""}
+      ${spd != null && spd > 0 && crs != null ? kv("Retning", COMPASS[Math.round((crs % 360) / 45) % 8] + " (" + Math.round(crs) + "°)") : ""}
       ${acc != null ? kv("GPS-nøjagtighed", "±" + Math.round(acc) + " m") : ""}
       ${alt != null ? kv("Højde", Math.round(alt) + " m over havet") : ""}
+      ${vacc != null ? kv("Lodret nøjagtighed", "±" + Math.round(vacc) + " m") : ""}
+      ${lat != null && lon != null ? kv("Koordinater", `<a href="https://www.google.com/maps?q=${lat},${lon}" target="_blank" rel="noopener" style="color:${C.blue}">${(+lat).toFixed(5)}, ${(+lon).toFixed(5)}</a>`) : ""}
       <h4>Netværk</h4>
       ${kv("Wi-Fi", wifi || "Ikke forbundet")}
-      ${wifi ? kv("Frekvens", !isNaN(freqRaw) ? (freqRaw >= 5000 ? "5 GHz" : "2,4 GHz") : null) : ""}
+      ${wifi ? kv("Skjult netværk", at(wifiE, "is_hidden") ? "Ja" : "Nej") : ""}
+      ${wifi ? kv("Frekvens", !isNaN(freqRaw) ? (freqRaw >= 5000 ? "5 GHz" : "2,4 GHz") + " (" + freqRaw + " MHz)" : null) : ""}
       ${wifi ? kv("Signal", num(g("wi_fi_signal_strength")) != null ? num(g("wi_fi_signal_strength")) + " dBm" : null) : ""}
       ${wifi ? kv("Hastighed", num(g("wi_fi_link_speed")) ? num(g("wi_fi_link_speed")) + " Mbps" : null) : ""}
       ${wifi ? kv("IP-adresse", v(g("wi_fi_ip_address"))) : ""}
+      ${wifi ? kv("Router (BSSID)", v(g("wi_fi_bssid"))) : ""}
       ${kv("Mobildata-roaming", roam ? (roam.state === "on" ? "Til" : "Fra") : null)}
       ${kv("Bluetooth", bt ? (bt.state === "on" ? "Til" + (btn ? ` · ${btn} forbundet` : "") : "Fra") : null)}
+      ${btNames ? kv("Bluetooth-enheder", btNames) : ""}
       ${kv("NFC", nfc ? (nfc.state === "on" ? "Til" : "Fra") : null)}
-      <h4>Telefon</h4>
+      <h4>Telefon og sensorer</h4>
       ${kv("Opkald", PH[v(g("phone_state"))] || v(g("phone_state")))}
       ${kv("Forstyr ikke", dnd ? (dnd === "off" ? "Fra" : dnd) : null)}
       ${kv("Næste alarm", alarm)}
+      ${na && at(na, "Package") ? kv("Alarm-app", at(na, "Package")) : ""}
+      ${v(vol) != null ? kv("Alarm-lydstyrke", v(vol) + (at(vol, "max") != null ? " / " + at(vol, "max") : "")) : ""}
       ${kv("Android Auto", aa ? (aa.state === "on" ? "Forbundet" : "Nej") : null)}
       ${kv("Lys omkring", num(g("light_sensor")) != null ? num(g("light_sensor")) + " lx" : null)}
       ${kv("Lufttryk", num(g("pressure_sensor"), 0) != null ? num(g("pressure_sensor"), 0) + " hPa" : null)}
       ${!isNaN(sot) ? kv("Skærm slukker efter", Math.round(sot / 1000) + " sek.") : ""}
-      ${kv("Alarm-lydstyrke", v(g("volume_level_alarm")))}
+      ${slp != null ? kv("Søvn (sandsynlighed)", slp + " %") : ""}
+      <h4>Alle telefon-sensorer</h4>
+      <p class="note" style="margin:0 0 4px">Hele listen, som Home Assistant henter fra telefonen – intet er sorteret fra.</p>
+      ${raw}
     </div></div>`;
   }
 
@@ -875,7 +910,7 @@ button { font:inherit; color:inherit; cursor:pointer; }
 .chip { background:#173650; border:1px solid ${C.line}; border-radius:999px; padding:7px 12px; font-size:13px; font-weight:600; }
 .chip.on { background:${C.amberBg}; border-color:${C.amber}; color:${C.amber}; }
 .kv { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:7px 0; border-top:1px solid ${C.line}; font-size:14px; }
-.kv span { color:${C.muted}; } .kv b { font-weight:600; text-align:right; }
+.kv span { color:${C.muted}; } .kv b { font-weight:600; text-align:right; word-break:break-word; }
 .vmore { --mdc-icon-size:22px; color:${C.muted}; flex:none; }
 .pop .np { margin:12px 0; }
 .wear { padding:6px 0; } .wl { display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; } .wl small { font-size:13px; font-weight:600; }
