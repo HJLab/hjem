@@ -10,11 +10,11 @@ const ROOMS = [
   { id: "light.ude_ude", name: "Ude", icon: "mdi:pine-tree" },
 ];
 const PLUGS = [
+  { id: "switch.lys_i_haek", name: "Lys i hæk", icon: "mdi:string-lights" },
   { id: "switch.udestue_socket_1", name: "Udestue", icon: "mdi:greenhouse" },
-  { id: "switch.have_lys_i_overdaekket_socket_1", name: "Overdækket", icon: "mdi:string-lights" },
-  { id: "switch.braende_ude_switch_1", name: "Brænde ude", icon: "mdi:lightbulb-outline" },
-  { id: "switch.braende_inde_switch_1", name: "Brænde inde", icon: "mdi:lightbulb-outline" },
+  { id: "switch.have_lys_i_overdaekket_socket_1", name: "Have nr. 1", icon: "mdi:string-lights" },
   { id: "switch.no_3_socket_1", name: "Motorcykel", icon: "mdi:motorbike" },
+  { id: "switch.braende_inde_switch_1", name: "Brænde inde", icon: "mdi:lightbulb-outline" },
 ];
 const SPEAKERS = [
   { id: "media_player.sonos_stue", name: "Stue" },
@@ -25,6 +25,7 @@ const SPEAKERS = [
 const TABS = [
   { id: "forside", name: "Forside", icon: "mdi:home-outline" },
   { id: "lys", name: "Lys", icon: "mdi:lightbulb-group-outline" },
+  { id: "kontakter", name: "Kontakter", icon: "mdi:power-socket-eu" },
   { id: "musik", name: "Musik", icon: "mdi:music" },
   { id: "smart", name: "Smart enheder", icon: "mdi:robot-vacuum" },
 ];
@@ -243,11 +244,159 @@ class HjemDashboardCard extends HTMLElement {
     </div>`;
   }
 
+  // home → Hjemme, not_home → Ude, ellers zonens navn (fx "Næsten hjemme")
+  _zoneTxt(dt) {
+    if (!dt) return "";
+    const s = dt.state;
+    if (s === "home") return "Hjemme";
+    if (s === "not_home") return "Ude";
+    if (["unknown", "unavailable"].includes(s)) return "";
+    return s;
+  }
+
+  // Fjernsyn i Smart enheder: kompakt knap. Hold nede for alle oplysninger (_tvPopup).
+  _tvHtml() {
+    const tv = this._st("media_player.stue_tv_stue");
+    if (!tv) return "";
+    const cast = this._st("media_player.stue_tv");
+    const on = tv.state === "on";
+    const unavail = ["unavailable", "unknown"].includes(tv.state);
+    const col = unavail ? C.muted : on ? C.green : C.muted;
+    let sub = unavail ? "Ikke tilgængelig" : on ? "Tændt" : "Slukket";
+    if (on && cast && ["playing", "paused", "buffering"].includes(cast.state)) {
+      const app = cast.attributes.app_name || cast.attributes.source || "";
+      if (app) sub += " · " + app + (cast.state === "paused" ? " (pause)" : "");
+    }
+    return `<h2>Fjernsyn</h2>
+    <div class="vac" data-long="tv">
+      <div class="vinfo"><ha-icon icon="mdi:television" style="color:${col}"></ha-icon>
+        <span><b>${(tv.attributes.friendly_name || "TV stue").trim()}</b><small style="color:${col}">${sub}</small></span></div>
+      <ha-icon class="vmore" icon="mdi:chevron-right"></ha-icon>
+    </div>`;
+  }
+
+  _tvPopup() {
+    const tv = this._st("media_player.stue_tv_stue");
+    if (!tv) return "";
+    const cast = this._st("media_player.stue_tv");   // Chromecast – hvad der spiller
+    const snd = this._st("media_player.tv");          // Lyd på TV (lydplanke)
+    const rem = this._st("remote.stue_tv_stue");      // fjernbetjening (SmartThings)
+    const on = tv.state === "on";
+    const unavail = ["unavailable", "unknown"].includes(tv.state);
+    const kv = (k, v) => v == null || v === "" ? "" : `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+    const MP = { playing: "Afspiller", paused: "På pause", idle: "Venter", off: "Slukket", standby: "Standby",
+      on: "Tændt", buffering: "Henter …", unavailable: "Ikke tilgængelig", unknown: "Ukendt" };
+
+    let np = "";
+    if (cast && ["playing", "paused", "buffering"].includes(cast.state)) {
+      const title = cast.attributes.media_title || "";
+      const app = cast.attributes.app_name || cast.attributes.source || "";
+      const art = cast.attributes.entity_picture;
+      const l2 = [app, cast.state === "paused" ? "på pause" : cast.state === "buffering" ? "henter …" : ""].filter(Boolean).join(" · ");
+      if (title || app) np = `<div class="np">
+        ${art ? `<img src="${art}" alt="">` : `<div class="noart"><ha-icon icon="mdi:television-classic"></ha-icon></div>`}
+        <div class="npi"><b>${title || app}</b>${l2 ? `<small>${l2}</small>` : ""}</div></div>`;
+    }
+
+    const vl = tv.attributes.volume_level;
+    return `<div class="ov" data-close="1"><div class="pop" role="dialog" aria-label="Fjernsyn">
+      <div class="ph"><h3>${(tv.attributes.friendly_name || "TV stue").trim()}</h3><button class="x" data-close="1" aria-label="Luk">✕</button></div>
+      <p class="vstat">${unavail ? "Ikke tilgængelig" : on ? "Tændt" : "Slukket"}</p>
+      ${np}
+      <h4>Lyd og billede</h4>
+      ${on ? kv("Lydstyrke", typeof vl === "number" ? (tv.attributes.is_volume_muted ? "Lyd slået fra" : Math.round(vl * 100) + " %") : null) : ""}
+      ${on ? kv("Kilde", tv.attributes.source) : ""}
+      ${kv("Lyd på TV (planke)", snd ? (MP[snd.state] || snd.state) : null)}
+      ${kv("Chromecast", cast ? (MP[cast.state] || cast.state) : null)}
+      ${kv("Fjernbetjening", rem ? (rem.state === "on" ? "Klar" : "Slukket") : null)}
+    </div></div>`;
+  }
+
+  // Telefon i Smart enheder: kompakt knap. Hold nede for alle oplysninger (_phonePopup).
+  _phoneHtml() {
+    const dt = this._st("device_tracker.hennings_mobil");
+    const bat = this._st("sensor.hennings_mobil_battery_level");
+    if (!dt && !bat) return "";
+    const chg = this._st("sensor.hennings_mobil_charger_type");
+    const charging = chg && !["none", "unknown", "unavailable"].includes(chg.state);
+    const b = bat && !isNaN(parseFloat(bat.state)) ? Math.round(parseFloat(bat.state)) : null;
+    const col = charging ? C.green : b != null && b <= 20 ? C.red : C.amber;
+    const zone = this._zoneTxt(dt);
+    const sub = [b != null ? b + " %" : "", charging ? "oplader" : zone].filter(Boolean).join(" · ");
+    return `<h2>Telefon</h2>
+    <div class="vac" data-long="phone">
+      <div class="vinfo"><ha-icon icon="${charging ? "mdi:battery-charging" : "mdi:cellphone"}" style="color:${col}"></ha-icon>
+        <span><b>Hennings telefon</b><small style="color:${col}">${sub || "–"}</small></span></div>
+      <ha-icon class="vmore" icon="mdi:chevron-right"></ha-icon>
+    </div>`;
+  }
+
+  _phonePopup() {
+    const g = (id) => this._st("sensor.hennings_mobil_" + id);
+    const bs = (id) => this._st("binary_sensor.hennings_mobil_" + id);
+    const dt = this._st("device_tracker.hennings_mobil");
+    const v = (x) => x && !["unknown", "unavailable"].includes(x.state) ? x.state : null;
+    const num = (x, d = 0) => { const n = parseFloat(v(x)); return isNaN(n) ? null : fmt(n, d); };
+    const kv = (k, val) => val == null || val === "" ? "" : `<div class="kv"><span>${k}</span><b>${val}</b></div>`;
+    const BST = { charging: "Oplader", discharging: "På batteri", full: "Fuldt opladet", not_charging: "Oplader ikke", unknown: "Ukendt" };
+    const CHG = { none: "Nej", ac: "Lysnet", usb: "USB", wireless: "Trådløst" };
+    const HEALTH = { good: "God", cold: "Kold", dead: "Dødt", overheat: "Overophedet", over_voltage: "Overspænding", unspecified_failure: "Fejl", unknown: "Ukendt" };
+    const ACT = { still: "Står stille", walking: "Går", running: "Løber", in_vehicle: "I bil", on_bicycle: "På cykel", on_foot: "Til fods", tilting: "I bevægelse", unknown: "Ukendt" };
+    const PH = { idle: "Intet opkald", ringing: "Ringer", offhook: "I opkald" };
+
+    const bat = g("battery_level");
+    const chg = v(g("charger_type"));
+    const charging = chg && chg !== "none";
+    const rem = num(g("remaining_charge_time"));
+    const wifi = v(g("wi_fi_connection"));
+    const freq = num(g("wi_fi_frequency"));
+    const roam = bs("mobile_data_roaming");
+    const bt = bs("bluetooth_state");
+    const btn = num(g("bluetooth_connection"));
+    const dnd = v(g("do_not_disturb_sensor"));
+    const na = g("next_alarm");
+    const alarm = na && v(na) ? (() => { const d = new Date(na.state); return isNaN(d) ? null : d.toLocaleString("da-DK", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); })() : null;
+
+    return `<div class="ov" data-close="1"><div class="pop" role="dialog" aria-label="Telefon">
+      <div class="ph"><h3>Hennings telefon</h3><button class="x" data-close="1" aria-label="Luk">✕</button></div>
+      <p class="vstat">${bat && v(bat) ? Math.round(parseFloat(bat.state)) + " % batteri" : ""}${charging ? " · oplader" : ""}${this._zoneTxt(dt) ? " · " + this._zoneTxt(dt) : ""}</p>
+      <h4>Batteri</h4>
+      ${kv("Niveau", bat && v(bat) ? Math.round(parseFloat(bat.state)) + " %" : null)}
+      ${kv("Tilstand", BST[v(g("battery_state"))] || v(g("battery_state")))}
+      ${kv("Oplader fra", CHG[chg] || (charging ? chg : null))}
+      ${charging && rem && rem !== "0" ? kv("Færdig om", rem + " min") : ""}
+      ${kv("Effekt", v(g("battery_power")) != null ? num(g("battery_power"), 1) + " W" : null)}
+      ${kv("Temperatur", v(g("battery_temperature")) != null ? num(g("battery_temperature"), 1) + " °C" : null)}
+      ${kv("Helbred", HEALTH[v(g("battery_health"))] || v(g("battery_health")))}
+      <h4>Placering</h4>
+      ${kv("Zone", this._zoneTxt(dt) || "Ukendt")}
+      ${kv("Adresse", v(g("geocoded_location")))}
+      ${kv("Aktivitet", ACT[v(g("detected_activity"))] || v(g("detected_activity")))}
+      <h4>Netværk</h4>
+      ${kv("Wi-Fi", wifi || "Ikke forbundet")}
+      ${wifi ? kv("Frekvens", freq ? (parseFloat(freq) >= 5000 ? "5 GHz" : "2,4 GHz") : null) : ""}
+      ${wifi ? kv("Signal", num(g("wi_fi_signal_strength")) != null ? num(g("wi_fi_signal_strength")) + " dBm" : null) : ""}
+      ${wifi ? kv("Hastighed", num(g("wi_fi_link_speed")) ? num(g("wi_fi_link_speed")) + " Mbps" : null) : ""}
+      ${kv("Mobil-roaming", roam ? (roam.state === "on" ? "Til" : "Fra") : null)}
+      ${kv("Bluetooth", bt ? (bt.state === "on" ? "Til" + (btn ? ` · ${btn} forbundet` : "") : "Fra") : null)}
+      <h4>Telefon</h4>
+      ${kv("Opkald", PH[v(g("phone_state"))] || v(g("phone_state")))}
+      ${kv("Forstyr ikke", dnd ? (dnd === "off" ? "Fra" : dnd) : null)}
+      ${kv("Næste alarm", alarm)}
+      ${kv("Lys omkring", num(g("light_sensor")) != null ? num(g("light_sensor")) + " lx" : null)}
+    </div></div>`;
+  }
+
   _stateKey() {
     const ids = [...this._rooms().map((r) => r.id), ...this._plugs().map((p) => p.id), "sensor.elpris_total", "sensor.hue_outdoor_motion_sensor_1_temperatur",
       "weather.forecast_hjem", "sensor.naeste_vaekkeur", "input_boolean.feriemodus", "input_boolean.gaestetilstand", "device_tracker.hennings_mobil",
-      this._vac(), this._vac().replace("vacuum.", "sensor.") + "_batteri", this._vac().replace("vacuum.", "sensor.") + "_vacuum_error"];
-    return ids.map((id) => { const s = this._hass.states[id]; return s ? s.state + (s.attributes.brightness || "") : "-"; }).join("|") + "#" + this._sonosKey();
+      this._vac(), this._vac().replace("vacuum.", "sensor.") + "_batteri", this._vac().replace("vacuum.", "sensor.") + "_vacuum_error",
+      "media_player.stue_tv_stue", "media_player.stue_tv", "media_player.tv",
+      "sensor.hennings_mobil_battery_level", "sensor.hennings_mobil_charger_type"];
+    const tv = this._hass.states["media_player.stue_tv_stue"], cast = this._hass.states["media_player.stue_tv"];
+    const tvKey = (tv ? (tv.attributes.volume_level ?? "") + (tv.attributes.is_volume_muted ? "m" : "") + (tv.attributes.source || "") : "")
+      + (cast ? (cast.attributes.media_title || "") + (cast.attributes.app_name || "") : "");
+    return ids.map((id) => { const s = this._hass.states[id]; return s ? s.state + (s.attributes.brightness || "") : "-"; }).join("|") + "#" + this._sonosKey() + "#" + tvKey;
   }
 
   _st(id) { return this._hass && this._hass.states[id]; }
@@ -417,6 +566,8 @@ class HjemDashboardCard extends HTMLElement {
     if (!this._popup) return "";
     if (this._popup === "music") return "music|" + (this._mMode || "") + "|" + (this._mTarget || "") + "|" + (this._radio ? this._radio.length : "-") + "|" + (this._myFav ? this._myFav.length : "-");
     if (this._popup === "vac") return this._vacIds().map((id) => this._st(id).state + (this._st(id).attributes.fan_speed || "")).join(",");
+    if (this._popup === "tv") return ["media_player.stue_tv_stue", "media_player.stue_tv", "media_player.tv", "remote.stue_tv_stue"].map((id) => { const s = this._st(id); return s ? s.state + (s.attributes.volume_level || "") + (s.attributes.media_title || "") : "-"; }).join("|");
+    if (this._popup === "phone") return Object.keys(this._hass.states).filter((k) => k.includes("hennings_mobil")).map((k) => this._hass.states[k].state).join("|");
     return [this._popup, ...this._members(this._popup)].map((id) => {
       const s = this._st(id); return s ? s.state + (s.attributes.brightness || "") : "-";
     }).join(",");
@@ -440,6 +591,8 @@ class HjemDashboardCard extends HTMLElement {
   _popupHtml() {
     if (!this._popup) return "";
     if (this._popup === "vac") return this._vacPopup();
+    if (this._popup === "tv") return this._tvPopup();
+    if (this._popup === "phone") return this._phonePopup();
     if (this._popup === "music") return this._musicPopup();
     const r = this._rooms().find((x) => x.id === this._popup) || { name: "", id: this._popup };
     const members = this._members(this._popup);
@@ -623,9 +776,11 @@ class HjemDashboardCard extends HTMLElement {
 
     if (!this._tab) { try { this._tab = localStorage.getItem("hjem-tab") || "forside"; } catch (e) { this._tab = "forside"; } }
     const tab = TABS.some((x) => x.id === this._tab) ? this._tab : "forside";
-    const lysOn = [...this._rooms(), ...this._plugs()].filter((r) => this._st(r.id) && this._st(r.id).state === "on").length;
+    const lysOn = this._rooms().filter((r) => this._st(r.id) && this._st(r.id).state === "on").length;
+    const kontOn = this._plugs().filter((r) => this._st(r.id) && this._st(r.id).state === "on").length;
     const vacS = this._st(this._vac());
-    const smartOn = vacS && ["cleaning", "returning"].includes(vacS.state) ? 1 : 0;
+    const tvS = this._st("media_player.stue_tv_stue");
+    const smartOn = ((vacS && ["cleaning", "returning"].includes(vacS.state)) || (tvS && tvS.state === "on")) ? 1 : 0;
     const playing = this._speakers().some((x) => this._st(x.id).state === "playing");
 
     const ae = this.shadowRoot.activeElement;
@@ -703,6 +858,8 @@ button { font:inherit; color:inherit; cursor:pointer; }
 .chip.on { background:${C.amberBg}; border-color:${C.amber}; color:${C.amber}; }
 .kv { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:7px 0; border-top:1px solid ${C.line}; font-size:14px; }
 .kv span { color:${C.muted}; } .kv b { font-weight:600; text-align:right; }
+.vmore { --mdc-icon-size:22px; color:${C.muted}; flex:none; }
+.pop .np { margin:12px 0; }
 .wear { padding:6px 0; } .wl { display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; } .wl small { font-size:13px; font-weight:600; }
 .bar { height:6px; border-radius:99px; background:#1c3a54; overflow:hidden; } .bar i { display:block; height:100%; border-radius:99px; }
 .np { display:flex; align-items:center; gap:14px; background:${C.surface2}; border:1px solid ${C.line}; border-radius:14px; padding:12px 14px; margin-bottom:10px; }
@@ -770,7 +927,7 @@ button { font:inherit; color:inherit; cursor:pointer; }
   </div>
 
   <nav class="tabs" role="tablist">${TABS.map((x) => `<button class="tab ${tab === x.id ? "on" : ""}" data-tab="${x.id}" role="tab" aria-selected="${tab === x.id}">
-    <ha-icon icon="${x.icon}"></ha-icon><span>${x.name}</span>${x.id === "lys" && lysOn ? `<i class="cnt">${lysOn}</i>` : x.id === "musik" && playing ? `<i class="dot"></i>` : x.id === "smart" && smartOn ? `<i class="dot"></i>` : ""}</button>`).join("")}</nav>
+    <ha-icon icon="${x.icon}"></ha-icon><span>${x.name}</span>${x.id === "lys" && lysOn ? `<i class="cnt">${lysOn}</i>` : x.id === "kontakter" && kontOn ? `<i class="cnt">${kontOn}</i>` : x.id === "musik" && playing ? `<i class="dot"></i>` : x.id === "smart" && smartOn ? `<i class="dot"></i>` : ""}</button>`).join("")}</nav>
 
   ${tab === "forside" ? `
   <div class="cards">
@@ -801,19 +958,25 @@ button { font:inherit; color:inherit; cursor:pointer; }
     ${this._speakers().length ? `<button class="act" data-action="musik"><ha-icon icon="mdi:music"></ha-icon>Vælg musik</button>
     <button class="act" data-action="favs"><ha-icon icon="mdi:heart"></ha-icon>Favoritter</button>` : ""}
   </div>
-  <div class="foot">Lys (også på kontakterne), musik og støvsuger finder du i fanerne øverst.</div>` : ""}
+  <div class="foot">Lys, kontakter, musik og støvsuger finder du i fanerne øverst.</div>` : ""}
 
   ${tab === "lys" ? `
   <h2>Rum</h2>
   <div class="rooms">${rooms}</div>
-  ${plugs ? `<h2>Lys på kontakter</h2><div class="rooms">${plugs}</div>` : ""}
-  <div class="foot">Tryk på et rum eller en kontakt for at tænde eller slukke. Hold et rum nede for lysstyrke og de enkelte lamper.</div>` : ""}
+  <div class="foot">Tryk på et rum for at tænde eller slukke. Hold et rum nede for lysstyrke og de enkelte lamper.</div>` : ""}
+
+  ${tab === "kontakter" ? `
+  <h2>Kontakter</h2>
+  <div class="rooms">${plugs}</div>
+  <div class="foot">Tryk på en kontakt for at tænde eller slukke den. Tidsplanerne tænder og slukker dem stadig selv.</div>` : ""}
 
   ${tab === "musik" ? this._sonosHtml() : ""}
 
   ${tab === "smart" ? `
+  ${this._tvHtml()}
+  ${this._phoneHtml()}
   ${this._vacHtml()}
-  <div class="foot">Hold støvsugeren nede for kort, indstillinger og vedligehold.</div>` : ""}
+  <div class="foot">Hold en enhed nede for alle oplysninger. Støvsugeren har også knapper til start og hjem.</div>` : ""}
 </div></div>${this._popupHtml()}`;
     if (keepSearch) {
       const s = this.shadowRoot.querySelector(".srch");
