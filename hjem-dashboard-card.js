@@ -168,10 +168,13 @@ class HjemDashboardCard extends HTMLElement {
     const favMode = this._mMode === "fav";
     if (!favMode) this._loadRadio();
     this._loadMyFav();
-    const coords = [...new Set(sp.map((x) => this._coord(x.id)))];
-    const label = (c) => sp.filter((x) => this._coord(x.id) === c).map((x) => x.name).join(" + ") || c;
-    if (!this._mTarget || !coords.includes(this._mTarget))
-      this._mTarget = coords.find((c) => this._st(c) && this._st(c).state === "playing") || coords[0];
+    // Spil i: vælg én eller flere højtalere (sættes i gruppe og spiller det samme)
+    if (!this._mSel) {
+      const playing = sp.filter((x) => this._st(x.id).state === "playing").map((x) => x.id);
+      this._mSel = new Set(playing.length ? playing : [sp[0].id]);
+    }
+    this._mSel = new Set([...this._mSel].filter((id) => sp.some((x) => x.id === id)));
+    if (!this._mSel.size) this._mSel.add(sp[0].id);
     const q = (this._q || "").trim().toLowerCase();
     const hide = (t) => (q && !t.toLowerCase().includes(q) ? ' style="display:none"' : "");
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -188,8 +191,9 @@ class HjemDashboardCard extends HTMLElement {
       : `<p class="note">${favMode ? "Ingen favoritter endnu. Åbn Vælg musik og tryk på hjertet ved en radiokanal for at gemme den her." : "Tryk på hjertet ved en kanal nedenfor for at gemme den som favorit."}</p>`;
     return `<div class="ov" data-close="1"><div class="pop mpop" role="dialog" aria-label="${favMode ? "Favoritter" : "Vælg musik"}">
       <div class="ph"><h3>${favMode ? "Favoritter" : "Vælg musik"}</h3><button class="x" data-close="1" aria-label="Luk">✕</button></div>
-      <h4 style="margin-top:0">Spil i</h4>
-      <div class="chips">${coords.map((c) => `<button class="chip ${c === this._mTarget ? "on" : ""}" data-mtarget="${c}">${label(c)}</button>`).join("")}</div>
+      <h4 style="margin-top:0">Spil i – sæt flueben ved én eller flere</h4>
+      <div class="chips">${sp.map((x) => `<button class="chip ${this._mSel.has(x.id) ? "on" : ""}" data-mspk="${x.id}"><ha-icon icon="mdi:${this._mSel.has(x.id) ? "checkbox-marked" : "checkbox-blank-outline"}" style="--mdc-icon-size:18px;margin-right:4px"></ha-icon>${x.name}</button>`).join("")}</div>
+      ${this._mSel.size > 1 ? `<p class="note">Spiller samme på ${this._mSel.size} højtalere (sættes i gruppe).</p>` : ""}
       ${favMode ? "" : `<input class="srch" type="search" placeholder="Søg i favoritter og radio …" value="${esc(this._q || "")}" data-search="1" aria-label="Søg">`}
       <h4>Mine favoritter</h4>
       ${mineHtml}
@@ -201,6 +205,28 @@ class HjemDashboardCard extends HTMLElement {
         <p class="note nohit" style="display:none">Intet fundet.</p>`
         : `<p class="note">${this._radioErr ? "Kunne ikke hente radiolisten." : "Henter stationer …"}</p>`}`}
     </div></div>`;
+  }
+
+  // Spiller en station/favorit på de afkrydsede højtalere – grupperer dem først, hvis der er flere
+  async _playOn(id, fav) {
+    const sp = this._speakers();
+    let sel = [...(this._mSel || [])].filter((x) => this._st(x));
+    if (!sel.length) sel = sp.length ? [sp[0].id] : [];
+    if (!sel.length) return;
+    const master = sel[0];
+    try {
+      if (sel.length > 1) {
+        await this._hass.callService("media_player", "join", { entity_id: master, group_members: sel });
+        await new Promise((r) => setTimeout(r, 900));
+      }
+      if (!fav && id.startsWith("media-source://radio_browser/")) {
+        try {
+          const r = await this._hass.callWS({ type: "media_source/resolve_media", media_content_id: id });
+          if (r && /\.m3u8/i.test(r.url || "")) { alert("Denne kanal sendes i et format, som Sonos ikke kan afspille. Vælg en anden udgave af kanalen (fx uden “AAC”)."); return; }
+        } catch (e) { /* ignorer – prøv at spille alligevel */ }
+      }
+      await this._hass.callService("media_player", "play_media", { entity_id: master, media_content_type: fav ? "favorite_item_id" : "music", media_content_id: id });
+    } catch (e) { /* ignorer */ }
   }
 
   _filterMusic() {
@@ -617,7 +643,7 @@ class HjemDashboardCard extends HTMLElement {
 
   _popupKey() {
     if (!this._popup) return "";
-    if (this._popup === "music") return "music|" + (this._mMode || "") + "|" + (this._mTarget || "") + "|" + (this._radio ? this._radio.length : "-") + "|" + (this._myFav ? this._myFav.length : "-");
+    if (this._popup === "music") return "music|" + (this._mMode || "") + "|" + (this._mSel ? [...this._mSel].sort().join(",") : "") + "|" + (this._radio ? this._radio.length : "-") + "|" + (this._myFav ? this._myFav.length : "-");
     if (this._popup === "vac") return this._vacIds().map((id) => this._st(id).state + (this._st(id).attributes.fan_speed || "")).join(",");
     if (this._popup === "tv") return ["media_player.stue_tv_stue", "media_player.stue_tv", "media_player.tv", "remote.stue_tv_stue"].map((id) => { const s = this._st(id); return s ? s.state + (s.attributes.volume_level || "") + (s.attributes.media_title || "") : "-"; }).join("|");
     if (this._popup === "phone") return Object.keys(this._hass.states).filter((k) => k.includes("hennings_mobil")).map((k) => this._hass.states[k].state).join("|");
@@ -907,10 +933,10 @@ button { font:inherit; color:inherit; cursor:pointer; }
 .runs span { padding:3px 0; } .runs .fast { color:${C.amber}; }
 .vol { width:100%; accent-color:${C.amber}; height:28px; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; }
-.chip { background:#173650; border:1px solid ${C.line}; border-radius:999px; padding:7px 12px; font-size:13px; font-weight:600; }
+.chip { background:#173650; border:1px solid ${C.line}; border-radius:999px; padding:7px 12px; font-size:13px; font-weight:600; display:inline-flex; align-items:center; }
 .chip.on { background:${C.amberBg}; border-color:${C.amber}; color:${C.amber}; }
 .kv { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:7px 0; border-top:1px solid ${C.line}; font-size:14px; }
-.kv span { color:${C.muted}; } .kv b { font-weight:600; text-align:right; word-break:break-word; }
+.kv span { color:${C.muted}; } .kv b { font-weight:600; text-align:right; }
 .vmore { --mdc-icon-size:22px; color:${C.muted}; flex:none; }
 .pop .np { margin:12px 0; }
 .wear { padding:6px 0; } .wl { display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; } .wl small { font-size:13px; font-weight:600; }
@@ -1057,17 +1083,15 @@ button { font:inherit; color:inherit; cursor:pointer; }
       try { localStorage.setItem("hjem-tab", this._tab); } catch (x) { /* ignorer */ }
       this._render(); return;
     }
-    if (t.dataset.mtarget) { this._mTarget = t.dataset.mtarget; this._render(); return; }
+    if (t.dataset.mspk) {
+      const id = t.dataset.mspk;
+      if (this._mSel && this._mSel.has(id)) { if (this._mSel.size > 1) this._mSel.delete(id); }
+      else { (this._mSel = this._mSel || new Set()).add(id); }
+      this._render(); return;
+    }
     if (t.dataset.favtoggle) { this._toggleMyFav(t.dataset.favtoggle, t.dataset.ft, t.dataset.fimg || ""); return; }
     if (t.dataset.play) {
-      const fav = t.dataset.kind === "fav";
-      const id = t.dataset.play, target = this._mTarget;
-      const go = () => call("media_player", "play_media", { entity_id: target, media_content_type: fav ? "favorite_item_id" : "music", media_content_id: id });
-      if (!fav && id.startsWith("media-source://radio_browser/")) {
-        this._hass.callWS({ type: "media_source/resolve_media", media_content_id: id })
-          .then((r) => { if (r && /\.m3u8/i.test(r.url || "")) alert("Denne kanal sendes i et format, som Sonos ikke kan afspille. Vælg en anden udgave af kanalen (fx uden “AAC”)."); else go(); })
-          .catch(go);
-      } else go();
+      this._playOn(t.dataset.play, t.dataset.kind === "fav");
       this._popup = null; this._render(); return;
     }
     if (t.dataset.mp) return call("media_player", t.dataset.mp, { entity_id: t.dataset.ent });
