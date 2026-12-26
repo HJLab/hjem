@@ -937,7 +937,7 @@ button { font:inherit; color:inherit; cursor:pointer; }
 .chip.on { background:${C.amberBg}; border-color:${C.amber}; color:${C.amber}; }
 .kv { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:7px 0; border-top:1px solid ${C.line}; font-size:14px; }
 .kv span { color:${C.muted}; } .kv b { font-weight:600; text-align:right; }
-.vmore { --mdc-icon-size:22px; color:${C.muted}; flex:none; }
+.vmore { --mdc-icon-size:22px; color:${C.muted}; flex:none; cursor:pointer; padding:10px; margin:-10px; }
 .pop .np { margin:12px 0; }
 .wear { padding:6px 0; } .wl { display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; } .wl small { font-size:13px; font-weight:600; }
 .bar { height:6px; border-radius:99px; background:#1c3a54; overflow:hidden; } .bar i { display:block; height:100%; border-radius:99px; }
@@ -1070,6 +1070,8 @@ button { font:inherit; color:inherit; cursor:pointer; }
   _click(e) {
     if (this._longFired) { this._longFired = false; return; }
     if (e.target.dataset && e.target.dataset.close) { this._popup = null; this._render(); return; }
+    const more = e.target.closest(".vmore"); // pilen åbner samme popup som hold-nede
+    if (more) { this._popup = more.closest("[data-long]").dataset.long; this._render(); return; }
     const t = e.target.closest("button");
     if (!t || !this._hass) return;
     const call = (d, s, data) => this._hass.callService(d, s, data);
